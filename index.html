@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>Our Wedding Film</title>
+<link href="https://fonts.googleapis.com/css2?family=Gloock&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#000;--card:#141414;--text:#f6f4ef;--mute:#8e8d89}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font:16px/1.5 Inter,system-ui,sans-serif}
+.screen{display:flex;flex-direction:column;gap:14px;max-width:460px;margin:auto;height:100dvh;overflow-y:auto;
+ padding:calc(20px + env(safe-area-inset-top)) 20px calc(20px + env(safe-area-inset-bottom))}
+[hidden]{display:none!important}
+h1,h2{font-family:Gloock,Georgia,serif;font-weight:400;line-height:1.08}
+h1{font-size:clamp(44px,13vw,60px)}
+.center{text-align:center}.mute{color:var(--mute)}
+#home{justify-content:center;gap:20px}
+.rings{margin:auto;width:56px;height:34px;flex:none}
+input{width:100%;background:var(--card);border:1px solid #333;border-radius:14px;padding:16px;color:var(--text);font:inherit;text-align:center}
+button,.btn{background:var(--card);color:var(--text);border:0;border-radius:99px;padding:10px 18px;font:600 15px Inter,system-ui,sans-serif;cursor:pointer;text-decoration:none}
+.primary{background:var(--text);color:#000;padding:17px}
+:focus-visible{outline:2px solid var(--text);outline-offset:3px}
+.bar{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.view{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;position:relative}
+canvas{max-width:100%;max-height:100%;aspect-ratio:3/4;border-radius:18px;background:var(--card)}
+#msg{position:absolute;padding:30px;text-align:center}
+#filters{display:flex;gap:8px;overflow-x:auto;flex:none}
+#filters button{white-space:nowrap}
+#filters [aria-pressed=true]{background:var(--text);color:#000}
+#shutter{width:76px;height:76px;padding:0;border-radius:50%;background:var(--text);box-shadow:inset 0 0 0 4px #000,0 0 0 3px var(--text)}
+#shutter:disabled{opacity:.3}
+.side{width:90px}
+#flash{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none}
+#grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#grid img{width:100%;border-radius:10px;display:block}
+</style>
+</head>
+<body>
+
+<main id="home" class="screen center">
+  <svg class="rings" viewBox="0 0 56 34" fill="none" stroke="#f6f4ef" stroke-width="2" aria-hidden="true"><circle cx="21" cy="17" r="15"/><circle cx="35" cy="17" r="15"/></svg>
+  <h1 id="couple"></h1>
+  <p id="date"></p>
+  <p id="brief" class="mute"></p>
+  <input id="name" placeholder="Your name" aria-label="Your name" maxlength="40" autocomplete="name">
+  <button id="start" class="primary">Start taking photos</button>
+</main>
+
+<main id="camera" class="screen" hidden>
+  <div class="bar"><button id="back">Back</button><span id="who"></span><button id="flip">Flip</button></div>
+  <div class="view"><canvas id="preview" width="540" height="720"></canvas><p id="msg" role="status"></p></div>
+  <div id="filters"></div>
+  <div class="bar"><button id="openRoll" class="side">Photos</button><button id="shutter" aria-label="Take photo"></button><span id="left" class="side center mute"></span></div>
+</main>
+
+<main id="roll" class="screen" hidden>
+  <div class="bar"><h2>Your photos</h2><button id="close">Camera</button></div>
+  <p class="mute">Tap Save to keep a photo. Closing or refreshing this page clears them.</p>
+  <div id="grid"></div>
+</main>
+
+<div id="flash"></div>
+
+<script>
+// ---- Edit your wedding details here ----
+const CONFIG = {
+  couple: 'Sara & Omar',
+  date: 'Friday, 12 February 2027',
+  brief: 'We’re getting married, and we want to see the night through your eyes. Take photos of the moments you love.',
+  shots: 27
+};
+
+// r,g,b = color gain, lift = faded blacks, con = contrast, sat = saturation
+const FILTERS = {
+  'Original': {r:1,   g:1,   b:1,   lift:0,  con:1,   sat:1,   grain:0},
+  'Golden':   {r:1.12,g:1.02,b:.86, lift:14, con:1.05,sat:1.1, grain:16},
+  'Faded':    {r:1.03,g:1,   b:.97, lift:36, con:.86, sat:.75, grain:20},
+  'Cool':     {r:.91, g:1.01,b:1.12,lift:12, con:1.08,sat:.9,  grain:16},
+  'Mono':     {r:1,   g:1,   b:1,   lift:8,  con:1.2, sat:0,   grain:30}
+};
+
+const $ = id => document.getElementById(id);
+const video = Object.assign(document.createElement('video'), {muted:true, playsInline:true});
+const ctx = $('preview').getContext('2d', {willReadFrequently:true});
+let stream, facing = 'environment', filter = 'Golden', guest = '', raf, busy = false;
+
+const store = {
+  get(k){ try { return localStorage.getItem(k) } catch { return null } },
+  set(k,v){ try { localStorage.setItem(k,v) } catch {} }
+};
+let used = Number(store.get('used')) || 0;
+
+$('couple').textContent = CONFIG.couple;
+$('date').textContent = CONFIG.date;
+$('brief').textContent = CONFIG.brief;
+$('name').value = store.get('guest') || '';
+
+function show(id){
+  ['home','camera','roll'].forEach(s => $(s).hidden = s !== id);
+}
+
+function stopCamera(){
+  cancelAnimationFrame(raf);
+  stream?.getTracks().forEach(t => t.stop());
+  stream = null;
+}
+
+let request = 0;
+async function startCamera(){
+  stopCamera();
+  const mine = ++request;
+  $('shutter').disabled = true;
+  $('msg').textContent = 'Opening camera…';
+  ctx.clearRect(0,0,540,720);
+  try {
+    const s = await navigator.mediaDevices.getUserMedia({
+      video:{facingMode:facing, width:{ideal:1920}, height:{ideal:1440}}, audio:false
+    });
+    if (mine !== request || $('camera').hidden) return s.getTracks().forEach(t => t.stop());
+    stream = s;
+    video.srcObject = s;
+    await video.play();
+    $('msg').textContent = '';
+    updateCount();
+    loop();
+  } catch (e) {
+    $('msg').textContent = 'The camera didn’t open. Allow camera access in your browser settings, open this page in Safari or Chrome, then tap Back and try again.';
+  }
+}
+
+// Draws a 3:4 crop of the video and applies the film look.
+// Done per pixel because iPhone Safari lacks canvas filters.
+function render(c, w, h){
+  const vw = video.videoWidth, vh = video.videoHeight;
+  if (!vw) return false;
+  const cw = Math.min(vw, vh*3/4), ch = cw*4/3;
+  c.save();
+  if (facing === 'user') { c.translate(w,0); c.scale(-1,1); }
+  c.drawImage(video, (vw-cw)/2, (vh-ch)/2, cw, ch, 0, 0, w, h);
+  c.restore();
+
+  const f = FILTERS[filter];
+  if (filter === 'Original') return true;
+  const img = c.getImageData(0,0,w,h), d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const l = .299*d[i] + .587*d[i+1] + .114*d[i+2];
+    const n = (Math.random()-.5) * f.grain;
+    for (let k = 0; k < 3; k++) {
+      let v = l + (d[i+k]-l) * f.sat;
+      v = (v-128) * f.con + 128;
+      v = v * (k === 0 ? f.r : k === 1 ? f.g : f.b);
+      d[i+k] = f.lift + v * (255-f.lift)/255 + n;
+    }
+  }
+  c.putImageData(img,0,0);
+
+  const g = c.createRadialGradient(w/2,h/2,w*.35, w/2,h/2,h*.65);
+  g.addColorStop(0,'rgba(0,0,0,0)');
+  g.addColorStop(1,'rgba(0,0,0,.45)');
+  c.fillStyle = g;
+  c.fillRect(0,0,w,h);
+  return true;
+}
+
+function loop(){
+  render(ctx, 540, 720);
+  raf = requestAnimationFrame(loop);
+}
+
+function updateCount(){
+  const left = Math.max(0, CONFIG.shots - used);
+  $('left').textContent = left + ' left';
+  $('shutter').disabled = !left || !stream || busy;
+  if (!left) $('msg').textContent = 'Your film is finished. Thank you!';
+}
+
+function capture(){
+  const c = document.createElement('canvas');
+  c.width = 1200; c.height = 1600;
+  const x = c.getContext('2d', {willReadFrequently:true});
+  if (!render(x, 1200, 1600)) return;
+
+  // orange date stamp, like an old film camera
+  x.fillStyle = '#ff9a3c';
+  x.font = '600 40px monospace';
+  x.textAlign = 'right';
+  x.fillText(new Date().toLocaleDateString('en-GB'), 1150, 1550);
+
+  busy = true; updateCount();
+  $('flash').animate([{opacity:1},{opacity:0}], 350);
+
+  c.toBlob(async blob => {
+    busy = false;
+    if (!blob) return updateCount();
+    store.set('used', ++used);
+    addToRoll(blob);
+    updateCount();
+    await uploadPhoto(blob, {guest, filter, takenAt:new Date().toISOString()});
+  }, 'image/jpeg', .9);
+}
+
+function addToRoll(blob){
+  const url = URL.createObjectURL(blob);
+  const item = document.createElement('div');
+  item.className = 'center';
+  const img = Object.assign(new Image(), {src:url, alt:'Your photo'});
+  const a = Object.assign(document.createElement('a'), {href:url, download:`wedding-${Date.now()}.jpg`, textContent:'Save', className:'btn'});
+  item.append(img, a);
+  $('grid').prepend(item);
+}
+
+// Phase 2: send the photo to Supabase here.
+async function uploadPhoto(blob, meta){}
+
+Object.keys(FILTERS).forEach(name => {
+  const b = document.createElement('button');
+  b.textContent = name;
+  b.setAttribute('aria-pressed', name === filter);
+  b.onclick = () => {
+    filter = name;
+    [...$('filters').children].forEach(x => x.setAttribute('aria-pressed', x === b));
+  };
+  $('filters').append(b);
+});
+
+$('start').onclick = () => {
+  guest = $('name').value.trim();
+  if (!guest) return $('name').focus();
+  store.set('guest', guest);
+  $('who').textContent = guest;
+  show('camera');
+  startCamera();
+};
+$('name').onkeydown = e => { if (e.key === 'Enter') $('start').click(); };
+$('back').onclick = () => { stopCamera(); show('home'); };
+$('flip').onclick = () => { facing = facing === 'user' ? 'environment' : 'user'; startCamera(); };
+$('shutter').onclick = capture;
+$('openRoll').onclick = () => { stopCamera(); show('roll'); };
+$('close').onclick = () => { show('camera'); startCamera(); };
+// iPhones freeze the camera when the app goes to the background
+document.addEventListener('visibilitychange', () => {
+  if ($('camera').hidden) return;
+  document.hidden ? stopCamera() : startCamera();
+});
+</script>
+</body>
+</html>
