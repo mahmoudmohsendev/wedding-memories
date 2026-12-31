@@ -86,6 +86,7 @@ const FILTERS = {
   'Portrait':  {tone:[1.07,.08,.9,.07],  fx:[.06,.25,.18,.35], sh:[0,.01,.02],     hi:[.05,.01,-.01], leak:0},
   'Disposable':{tone:[1.1,.45,1.1,.05],  fx:[.14,.6,.5,.45],   sh:[-.02,.03,.01],  hi:[.07,.03,-.05], leak:.5},
   'Night 800': {tone:[1.12,.25,.95,.05], fx:[.17,.9,.38,.25],  sh:[-.03,.01,.06],  hi:[.05,0,-.02],   leak:0},
+  'Grain 1600':{tone:[1.08,.3,.82,.06],  fx:[.38,.4,.38,.2],   sh:[.01,.01,-.01],  hi:[.05,.02,-.03], leak:0},
   'Mono 400':  {tone:[1.03,.5,0,.04],    fx:[.16,.25,.35,.15], sh:[0,0,0],         hi:[0,0,0],        leak:0}
 };
 
@@ -140,7 +141,7 @@ function setupGL(){
     c=mix(vec3(l),c,tone.z);
     c+=sh*(1.-l)*(1.-l)+hi*l*l;
     c=tone.w+c*(1.-tone.w*1.4);
-    vec2 g=floor(v*vec2(800.,1066.));
+    vec2 g=floor(v*vec2(800.,1066.)*(fx.x>.25?.65:1.));
     float n=(rnd(g+seed)+rnd(g*1.7-seed))*.5-.5;
     c+=n*fx.x*(1.2-abs(l-.45));
     c*=1.-fx.z*smoothstep(.3,.8,distance(v,vec2(.5)));
