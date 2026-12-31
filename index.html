@@ -41,6 +41,26 @@ canvas{max-width:100%;max-height:100%;aspect-ratio:3/4;border-radius:18px;backgr
 #grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:start}
 #grid img,#grid video{width:100%;border-radius:10px;display:block;-webkit-touch-callout:none;user-select:none}
 #grid img{pointer-events:none}
+#camera{gap:8px;overflow:hidden;padding:calc(8px + env(safe-area-inset-top)) 12px calc(10px + env(safe-area-inset-bottom))}
+#camera button{font-size:13px;padding:7px 12px}
+#back,#flip{width:36px;height:36px;padding:0!important;font-size:18px!important}
+.info{display:flex;gap:10px;font-size:13px}
+.chips{gap:6px;scrollbar-width:none}
+.dock{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px;padding:3px 0}
+#openRoll{justify-self:start}
+#modes{justify-self:end;gap:2px}
+#camera #modes button{padding:7px 10px}
+#camera #shutter{width:60px;height:60px;padding:0}
+#camera #shutter.rec{border-radius:18px}
+#camera{position:relative;gap:0;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+#camera .bar{position:absolute;z-index:2;top:calc(8px + env(safe-area-inset-top));left:10px;right:10px}
+#camera .bar button,#camera .info,#filters button{background:rgba(0,0,0,.5);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+.info{padding:4px 12px;border-radius:99px}
+#camera canvas{border-radius:0}
+#camera #filters{position:absolute;bottom:8px;left:0;right:0;padding:0 10px}
+#camera #filters [aria-pressed=true]{background:var(--text)}
+#camera #timer{top:54px}
+.dock{padding:10px 12px}
 </style>
 </head>
 <body>
@@ -55,11 +75,9 @@ canvas{max-width:100%;max-height:100%;aspect-ratio:3/4;border-radius:18px;backgr
 </main>
 
 <main id="camera" class="screen" hidden>
-  <div class="bar"><button id="back">Back</button><span id="sync" class="mute" role="status"></span><button id="flip">Flip</button></div>
-  <div class="view"><canvas id="preview" width="720" height="960"></canvas><p id="msg" role="status"></p><span id="timer"></span></div>
-  <div id="filters" class="chips"></div>
-  <div id="modes" class="chips"><button data-mode="photo" aria-pressed="true">Photo</button><button data-mode="video" aria-pressed="false">Video</button></div>
-  <div class="bar"><button id="openRoll" class="side">Gallery</button><button id="shutter" aria-label="Capture"></button><span id="left" class="side center mute"></span></div>
+  <div class="bar"><button id="back" aria-label="Back">←</button><div class="info"><span id="left"></span><span id="sync" class="mute" role="status"></span></div><button id="flip" aria-label="Flip camera">⟲</button></div>
+  <div class="view"><canvas id="preview" width="720" height="960"></canvas><p id="msg" role="status"></p><span id="timer"></span><div id="filters" class="chips"></div></div>
+  <div class="dock"><button id="openRoll">Gallery</button><button id="shutter" aria-label="Capture"></button><div id="modes" class="chips"><button data-mode="photo" aria-pressed="true">Photo</button><button data-mode="video" aria-pressed="false">Video</button></div></div>
 </main>
 
 <main id="roll" class="screen" hidden>
@@ -75,19 +93,19 @@ canvas{max-width:100%;max-height:100%;aspect-ratio:3/4;border-radius:18px;backgr
 const SUPABASE_URL = 'https://YOUR-PROJECT.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_REPLACE_ME';   // never the secret key
 const READY = !SUPABASE_URL.includes('YOUR-PROJECT') && !SUPABASE_KEY.includes('REPLACE_ME');
-const SHOTS = 27, MAX_SECONDS = 10;
+const SHOTS = 15, MAX_SECONDS = 10;
 
 // tone: exposure, contrast, saturation, faded blacks
 // fx:   grain, halation, vignette, softness
 // sh/hi: color added to shadows / highlights
 const FILTERS = {
-  'Original':  {tone:[1,0,1,0],          fx:[0,0,0,0],         sh:[0,0,0],         hi:[0,0,0],        leak:0},
-  'Gold 200':  {tone:[1.04,.3,1.12,.04], fx:[.09,.35,.28,.2],  sh:[.03,.01,-.03],  hi:[.08,.03,-.06], leak:0},
-  'Portrait':  {tone:[1.07,.08,.9,.07],  fx:[.06,.25,.18,.35], sh:[0,.01,.02],     hi:[.05,.01,-.01], leak:0},
-  'Disposable':{tone:[1.1,.45,1.1,.05],  fx:[.14,.6,.5,.45],   sh:[-.02,.03,.01],  hi:[.07,.03,-.05], leak:.5},
-  'Night 800': {tone:[1.12,.25,.95,.05], fx:[.17,.9,.38,.25],  sh:[-.03,.01,.06],  hi:[.05,0,-.02],   leak:0},
-  'Grain 1600':{tone:[1.08,.3,.82,.06],  fx:[.38,.4,.38,.2],   sh:[.01,.01,-.01],  hi:[.05,.02,-.03], leak:0},
-  'Mono 400':  {tone:[1.03,.5,0,.04],    fx:[.16,.25,.35,.15], sh:[0,0,0],         hi:[0,0,0],        leak:0}
+  'Natural':  {tone:[1,0,1,0],          fx:[0,0,0,0],         sh:[0,0,0],         hi:[0,0,0],        leak:0},
+  'Golden Hour':  {tone:[1.04,.3,1.12,.04], fx:[.09,.35,.28,.2],  sh:[.03,.01,-.03],  hi:[.08,.03,-.06], leak:0},
+  'First Dance':  {tone:[1.07,.08,.9,.07],  fx:[.06,.25,.18,.35], sh:[0,.01,.02],     hi:[.05,.01,-.01], leak:0},
+  'Confetti':{tone:[1.1,.45,1.1,.05],  fx:[.14,.6,.5,.45],   sh:[-.02,.03,.01],  hi:[.07,.03,-.05], leak:.5},
+  'Midnight': {tone:[1.12,.25,.95,.05], fx:[.17,.9,.38,.25],  sh:[-.03,.01,.06],  hi:[.05,0,-.02],   leak:0},
+  'Old Memories':{tone:[1.08,.3,.82,.06],  fx:[.38,.4,.38,.2],   sh:[.01,.01,-.01],  hi:[.05,.02,-.03], leak:0},
+  'Forever':  {tone:[1.03,.5,0,.04],    fx:[.16,.25,.35,.15], sh:[0,0,0],         hi:[0,0,0],        leak:0}
 };
 
 const $ = id => document.getElementById(id);
@@ -95,7 +113,7 @@ const canvas = $('preview');
 const video = Object.assign(document.createElement('video'), {muted:true, playsInline:true});
 const gl = canvas.getContext('webgl', {preserveDrawingBuffer:true});
 let stream, raf, recorder, stopTimer, tick, request = 0, saving = false;
-let facing = 'environment', filter = 'Gold 200', mode = 'photo', guest = '';
+let facing = 'environment', filter = 'Golden Hour', mode = 'photo', guest = '';
 
 const store = {
   get(k){ try { return localStorage.getItem(k) } catch { return null } },
@@ -185,7 +203,7 @@ function draw(){
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, video);
   gl.uniform2f(uniforms.crop, cw/vw, cw/.75/vh);
   gl.uniform1f(uniforms.mirror, facing === 'user' ? 1 : 0);
-  gl.uniform1f(uniforms.film, filter === 'Original' ? 0 : 1);
+  gl.uniform1f(uniforms.film, filter === 'Natural' ? 0 : 1);
   gl.uniform1f(uniforms.leak, f.leak);
   gl.uniform1f(uniforms.seed, Math.random()*10);
   gl.uniform4fv(uniforms.tone, f.tone);
@@ -232,7 +250,7 @@ async function startCamera(){
 function updateUI(){
   const rec = !!recorder, isVideo = mode === 'video';
   const left = isVideo ? (videoDone ? 0 : 1) : Math.max(0, SHOTS - used);
-  $('left').textContent = isVideo ? left + ' video' : left + ' left';
+  $('left').textContent = isVideo ? left + ' video left' : left + ' photos left';
   $('shutter').disabled = !rec && (!left || !stream || saving);
   $('shutter').className = (mode === 'video' ? 'video' : '') + (rec ? ' rec' : '');
   ['back','flip','openRoll'].forEach(id => $(id).disabled = rec);
@@ -250,7 +268,7 @@ function takePhoto(){
     canvas.width = 720; canvas.height = 960;
     saving = false;
     if (blob) keep(blob); else updateUI();
-  }, 'image/jpeg', .9);
+  }, 'image/jpeg', .82);
   $('flash').animate([{opacity:1},{opacity:0}], 350);
 }
 
@@ -262,7 +280,7 @@ function startRecording(){
   stream.getAudioTracks().forEach(t => output.addTrack(t));
   const type = ['video/mp4','video/webm;codecs=vp8,opus','video/webm'].find(t => MediaRecorder.isTypeSupported(t));
   const chunks = [];
-  recorder = new MediaRecorder(output, {mimeType:type, videoBitsPerSecond:4e6});
+  recorder = new MediaRecorder(output, {mimeType:type, videoBitsPerSecond:3.5e6, audioBitsPerSecond:96000});
   recorder.ondataavailable = e => e.data.size && chunks.push(e.data);
   recorder.onstop = () => {
     output.getVideoTracks().forEach(t => t.stop());
