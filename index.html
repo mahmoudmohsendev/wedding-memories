@@ -368,7 +368,9 @@ async function upload(){
   uploading = false;
   status();
 }
-function status(){ $('sync').textContent = pending.size ? pending.size + ' waiting to upload' : used || videoDone ? 'All uploaded' : ''; }
+function status(){ 
+// $('sync').textContent = pending.size ? pending.size + ' waiting to upload' : used || videoDone ? 'All uploaded' : '';
+}
 
 function addToGrid(item, blob){
   const box = document.createElement('div');
